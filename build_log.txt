@@ -1,0 +1,16 @@
+Downloading Material fonts...                                       8.7s
+Downloading Gradle Wrapper...                                      320ms
+Downloading package sky_engine...                                2,143ms
+Downloading package flutter_gpu...                                 549ms
+Downloading flutter_patched_sdk tools...                            5.5s
+Downloading flutter_patched_sdk_product tools...                    4.3s
+Downloading windows-x64 tools...                                   20.8s
+Downloading windows-x64/font-subset tools...                     1,318ms
+Downloading android-arm-profile/windows-x64 tools...                3.7s
+Downloading android-arm-release/windows-x64 tools...                4.0s
+Downloading android-arm64-profile/windows-x64 tools...              4.5s
+Downloading android-arm64-release/windows-x64 tools...           1,579ms
+Downloading android-x64-profile/windows-x64 tools...             1,268ms
+Downloading android-x64-release/windows-x64 tools...               703ms
+Running Gradle task 'assembleDebug'...                          
+Running Gradle task 'assembleDebug'...                             66.0s
