@@ -32,6 +32,13 @@ jobs:
     - name: Flutter version
       run: flutter --version
     
+    - name: Fix Gradle properties (remove Windows Java path)
+      run: |
+        cd ${{ github.workspace }}/android
+        # 删除 Windows 专用的 Java 路径设置
+        sed -i '/org.gradle.java.home/d' gradle.properties
+        cat gradle.properties
+      
     - name: Get dependencies
       run: flutter pub get
       working-directory: ${{ github.workspace }}
