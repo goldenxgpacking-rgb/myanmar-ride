@@ -1,11 +1,16 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:geolocator/geolocator.dart';
 import '../theme/app_theme.dart';
 import '../models/ride.dart';
 import '../models/ride_type.dart';
 import '../providers/ride_provider.dart';
+import '../providers/trip_history_provider.dart';
+import '../models/trip_history.dart';
+import 'trip_history_screen.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -15,9 +20,12 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  int _selectedRating = 5;
+  String _selectedPayment = 'cash';
   GoogleMapController? _mapController;
   final _dropoffController = TextEditingController();
   bool _mapReady = false;
+  int _currentIndex = 0;
 
   // Yangon center
   static const LatLng _yangonCenter = LatLng(16.8661, 96.1951);
@@ -25,14 +33,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Popular destinations in Yangon
   static const List<_Destination> _popularDestinations = [
-    _Destination('Sule Pagoda', 'á€†á€°á€¸á€œá€±á€˜á€¯á€›á€¬á€¸', 16.8787, 96.1987),
-    _Destination('Shwedagon Pagoda', 'á€›á€½á€¾á€±á€á€­á€‚á€¯á€¶á€˜á€¯á€›á€¬á€¸', 16.7997, 96.1604),
-    _Destination('Inya Lake',  'á€¡á€„á€ºá€¸á€œá€»á€¬á€¸á€€á€”á€º', 16.8544, 96.1604),
-    _Destination('Bogyoke Market', 'á€—á€­á€¯á€œá€ºá€á€»á€¯á€•á€ºá€ˆá€±á€¸', 16.8736, 96.1936),
-    _Destination('Yangon Airport', 'á€›á€”á€ºá€€á€¯á€”á€ºá€œá€±á€†á€­á€•á€º', 16.9036, 96.1335),
-    _Destination('China Town',  'á€á€›á€¯á€á€ºá€á€”á€ºá€¸', 16.8706, 96.1934),
-    _Destination('Kandawgyi Lake', 'á€€á€”á€ºá€á€±á€¬á€ºá€€á€¼á€®á€¸', 16.8356, 96.1756),
-    _Destination('Aung San Stadium', 'á€—á€­á€¯á€œá€ºá€á€»á€¯á€•á€ºá€¡á€±á€¬á€„á€ºá€†á€”á€ºá€¸á€€á€½á€„á€ºá€¸', 16.8621, 96.2011),
+    _Destination('Sule Pagoda', 16.8787, 96.1987),
+    _Destination('Shwedagon Pagoda', 16.7997, 96.1604),
+    _Destination('Inya Lake', 16.8544, 96.1604),
+    _Destination('Bogyoke Market', 16.8736, 96.1936),
+    _Destination('Yangon Airport', 16.9036, 96.1335),
+    _Destination('China Town', 16.8706, 96.1934),
+    _Destination('Kandawgyi Lake', 16.8356, 96.1756),
+    _Destination('Aung San Stadium', 16.8621, 96.2011),
   ];
 
   @override
@@ -82,8 +90,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _selectDestination(_Destination dest) {
     final provider = context.read<RideProvider>();
-    provider.setDropoff(dest.nameMy, dest.lat, dest.lng);
-    _dropoffController.text = '${dest.nameEn} (${dest.nameMy})';
+    provider.setDropoff(dest.nameEn, dest.lat, dest.lng);
+    _dropoffController.text = dest.nameEn;
 
     _mapController?.animateCamera(
       CameraUpdate.newLatLngBounds(
@@ -105,8 +113,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Consumer<RideProvider>(
-        builder: (context, ride, _) {
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+          Consumer<RideProvider>(
+            builder: (context, ride, _) {
           return Stack(
             children: [
               // â”€â”€ Map Layer â”€â”€
@@ -142,6 +153,21 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           );
         },
+      ),
+          const TripHistoryScreen(),
+          const ProfileScreen(),
+        ],
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _currentIndex,
+        onTap: (index) => setState(() => _currentIndex = index),
+        type: BottomNavigationBarType.fixed,
+        selectedItemColor: YTSTheme.primary,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+          BottomNavigationBarItem(icon: Icon(Icons.history), label: 'Trips'),
+          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
+        ],
       ),
     );
   }
@@ -282,7 +308,7 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // â”€â”€ Where to? â”€â”€
-          const Text('Where to? / á€˜á€šá€ºá€žá€½á€¬á€¸á€™á€œá€²', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const Text('Where to?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
 
           // Pickup
@@ -321,7 +347,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 16),
 
           // â”€â”€ Popular destinations â”€â”€
-          const Text('Popular / á€œá€°á€€æ¬¢á€žá€”á€¬á€žá€Šá€ºá€·á€”á€±á€›á€¬á€™á€»á€¬á€¸', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: YTSTheme.textGray)),
+          const Text('Popular Destinations', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: YTSTheme.textGray)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -404,7 +430,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     fontSize: 12, fontWeight: FontWeight.w600,
                     color: selected ? YTSTheme.primary : YTSTheme.textDark,
                   )),
-                  Text(type.nameMy, style: TextStyle(
+                  Text(type.nameEn, style: TextStyle(
                     fontSize: 10, color: selected ? YTSTheme.primary : YTSTheme.textGray,
                   )),
                   const SizedBox(height: 2),
@@ -467,7 +493,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: ride.isLoading
             ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3))
-            : const Text('Request Ride / á€á€±á€«á€ºá€†á€­á€¯á€™á€Šá€º', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            : const Text('Request Ride', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
       ),
     );
   }
@@ -570,7 +596,7 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white30, borderRadius: BorderRadius.circular(2))),
           const SizedBox(height: 16),
-          const Text('ðŸš— Ride in Progress / á€á€›á€®á€¸á€†á€€á€ºá€”á€±á€žá€Šá€º', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text('Ride in Progress', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -629,7 +655,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 controller: _dropoffController,
                 autofocus: true,
                 decoration: InputDecoration(
-                  hintText: 'Search destination / á€¦á€¸á€á€Šá€ºá€›á€¬á€›á€¾á€¬á€›á€”á€º',
+                  hintText: 'Search destination',
                   prefixIcon: const Icon(Icons.search, color: YTSTheme.primary),
                   suffixIcon: _dropoffController.text.isNotEmpty
                       ? IconButton(icon: const Icon(Icons.clear), onPressed: () => _dropoffController.clear())
@@ -652,7 +678,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: _popularDestinations.map((d) => ListTile(
                   leading: const Icon(Icons.place, color: YTSTheme.danger),
                   title: Text(d.nameEn),
-                  subtitle: Text(d.nameMy, style: const TextStyle(fontSize: 12)),
+                  subtitle: Text(d.nameEn, style: const TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     Navigator.pop(ctx);
@@ -668,58 +694,177 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // â”€â”€â”€ Ride Complete Dialog â”€â”€â”€
+
   void _showRideCompleteDialog(RideProvider ride) {
-    final r = ride.currentRide;
+    _selectedRating = 5;
+    _selectedPayment = 'cash';
+    
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Center(child: Text('ðŸŽ‰ Ride Complete!', style: TextStyle(color: YTSTheme.primary))),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Thank you for riding with YTS!', style: TextStyle(color: YTSTheme.textGray)),
-            Text('YTS á€–á€¼á€„á€·á€ºá€á€›á€®á€¸á€žá€½á€¬á€¸á€žá€±á€¬á€€á€¼á€±á€¸á€„á€½á€±á€€á€»á€±á€¸á€‡á€°á€¸á€á€„á€ºá€•á€«á€žá€Šá€º', style: TextStyle(fontSize: 12, color: YTSTheme.textGray)),
-            const SizedBox(height: 16),
-            Text(r?.fareDisplay ?? '', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: YTSTheme.primary)),
-            const SizedBox(height: 8),
-            Text('${r?.distanceDisplay ?? ""} â€¢ ${r?.timeDisplay ?? ""}'),
-            const SizedBox(height: 16),
-            const Text('Rate your driver:', style: TextStyle(fontSize: 14)),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(5, (i) => IconButton(
-                icon: Icon(Icons.star, color: i < 4 ? YTSTheme.accent : Colors.grey[300], size: 32),
-                onPressed: () {},
-              )),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final r = ride.currentRide;
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Center(child: Text('Ride Complete!', style: TextStyle(color: YTSTheme.primary, fontSize: 20))),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Thank you for riding with YTS!', style: TextStyle(color: YTSTheme.textGray)),
+                  const SizedBox(height: 16),
+                  // Fare display
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: YTSTheme.primaryLight.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(r?.fareDisplay ?? '', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: YTSTheme.primary)),
+                        const SizedBox(height: 4),
+                        Text('${r?.distanceDisplay ?? ""} • ${r?.timeDisplay ?? ""}', style: TextStyle(fontSize: 13, color: YTSTheme.textGray)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  // Payment selection
+                  const Text('Payment Method', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setDialogState(() => _selectedPayment = 'cash'),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: _selectedPayment == 'cash' ? YTSTheme.primary : Colors.grey[100],
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: _selectedPayment == 'cash' ? YTSTheme.primary : Colors.grey[300]!),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(Icons.money, color: _selectedPayment == 'cash' ? Colors.white : YTSTheme.textGray, size: 28),
+                                const SizedBox(height: 4),
+                                Text('Cash', style: TextStyle(color: _selectedPayment == 'cash' ? Colors.white : YTSTheme.textGray, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setDialogState(() => _selectedPayment = 'card'),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: _selectedPayment == 'card' ? YTSTheme.primary : Colors.grey[100],
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: _selectedPayment == 'card' ? YTSTheme.primary : Colors.grey[300]!),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(Icons.credit_card, color: _selectedPayment == 'card' ? Colors.white : YTSTheme.textGray, size: 28),
+                                const SizedBox(height: 4),
+                                Text('Card', style: TextStyle(color: _selectedPayment == 'card' ? Colors.white : YTSTheme.textGray, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  // Rating
+                  const Text('Rate your driver', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(5, (i) => IconButton(
+                      icon: Icon(
+                        i < _selectedRating ? Icons.star : Icons.star_border,
+                        color: i < _selectedRating ? YTSTheme.accent : Colors.grey[400],
+                        size: 36,
+                      ),
+                      onPressed: () => setDialogState(() => _selectedRating = i + 1),
+                    )),
+                  ),
+                  Text(
+                    ['Terrible', 'Bad', 'Okay', 'Good', 'Great'][_selectedRating - 1],
+                    style: TextStyle(fontSize: 13, color: YTSTheme.textGray),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
-        actions: [
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                ride.reset();
-                _dropoffController.clear();
-                Navigator.pop(ctx);
-              },
-              child: const Text('Done'),
-            ),
-          ),
-        ],
+            actions: [
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () {
+                    // Save trip to history
+                    if (r != null) {
+                      final historyProvider = context.read<TripHistoryProvider>();
+                      historyProvider.addTrip(TripHistory(
+                        id: 'trip_${DateTime.now().millisecondsSinceEpoch}',
+                        pickupAddress: r.pickupAddress,
+                        pickupLat: r.pickupLat,
+                        pickupLng: r.pickupLng,
+                        dropoffAddress: r.dropoffAddress,
+                        dropoffLat: r.dropoffLat,
+                        dropoffLng: r.dropoffLng,
+                        distanceKm: r.estimatedDistanceKm,
+                        fareKs: r.estimatedFare,
+                        rideTypeName: r.rideType.nameEn,
+                        driverName: r.driverName ?? 'Driver',
+                        vehiclePlate: r.vehiclePlate ?? '',
+                        driverRating: _selectedRating.toDouble(),
+                        status: 'completed',
+                        completedAt: DateTime.now(),
+                        durationMinutes: r.estimatedMinutes,
+                      ));
+                    }
+                    ride.reset();
+                    _dropoffController.clear();
+                    Navigator.pop(ctx);
+                    
+                    // Show payment confirmation
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(_selectedPayment == 'cash' 
+                          ? 'Please pay the driver in cash' 
+                          : 'Payment completed via card'),
+                        backgroundColor: YTSTheme.primary,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: YTSTheme.primary),
+                  child: const Text('Done', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
+
 // â”€â”€â”€ Destination Model â”€â”€â”€
 class _Destination {
   final String nameEn;
-  final String nameMy;
   final double lat;
   final double lng;
-  const _Destination(this.nameEn, this.nameMy, this.lat, this.lng);
+  const _Destination(this.nameEn, this.lat, this.lng);
 }
+
+
+
+
+

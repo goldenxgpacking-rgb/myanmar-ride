@@ -6,7 +6,7 @@ class RideProvider extends ChangeNotifier {
   RideStatus _status = RideStatus.idle;
   RideStatus get status => _status;
 
-  RideType _selectedRideType = RideType.available[1]; // default: Car
+  RideType _selectedRideType = RideType.available[0]; // default: Car
   RideType get selectedRideType => _selectedRideType;
 
   String _pickupAddress = '';
@@ -61,12 +61,21 @@ class RideProvider extends ChangeNotifier {
 
   void _estimateFare() {
     if (_dropoffLat == 0) return;
-    // Haversine approximation for demo
-    final dLat = _dropoffLat - _pickupLat;
-    final dLng = _dropoffLng - _pickupLng;
-    _estimatedDistanceKm = (dLat * dLat + dLng * dLng) * 11132; // rough km
-    if (_estimatedDistanceKm < 0.5) _estimatedDistanceKm = 0.5;
+    // Use the route distance if available (set by updateDistance), otherwise rough estimate
+    if (_estimatedDistanceKm < 0.1) {
+      final dLat = _dropoffLat - _pickupLat;
+      final dLng = _dropoffLng - _pickupLng;
+      _estimatedDistanceKm = (dLat * dLat + dLng * dLng) * 11132;
+      if (_estimatedDistanceKm < 0.5) _estimatedDistanceKm = 0.5;
+    }
     _estimatedFare = _selectedRideType.estimateFare(_estimatedDistanceKm);
+  }
+
+  /// Update distance from real OSRM routing result
+  void updateDistance(double distanceKm) {
+    _estimatedDistanceKm = distanceKm;
+    if (_estimatedDistanceKm < 0.5) _estimatedDistanceKm = 0.5;
+    _estimateFare();
   }
 
   Future<void> requestRide() async {
