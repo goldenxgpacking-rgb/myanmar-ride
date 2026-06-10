@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/ride.dart';
 import '../models/ride_type.dart';
+import '../services/api_service.dart';
 
 class RideProvider extends ChangeNotifier {
   RideStatus _status = RideStatus.idle;
@@ -15,7 +17,7 @@ class RideProvider extends ChangeNotifier {
   String _dropoffAddress = '';
   String get dropoffAddress => _dropoffAddress;
 
-  double _pickupLat = 16.8661;  // Yangon default
+  double _pickupLat = 16.8661; // Yangon default
   double _pickupLng = 96.1951;
   double get pickupLat => _pickupLat;
   double get pickupLng => _pickupLng;
@@ -33,6 +35,9 @@ class RideProvider extends ChangeNotifier {
 
   Ride? _currentRide;
   Ride? get currentRide => _currentRide;
+
+  String? _currentRideId; // backend ride ID
+  String? get currentRideId => _currentRideId;
 
   bool _isLoading = false;
   bool get isLoading => _isLoading;
@@ -61,7 +66,6 @@ class RideProvider extends ChangeNotifier {
 
   void _estimateFare() {
     if (_dropoffLat == 0) return;
-    // Use the route distance if available (set by updateDistance), otherwise rough estimate
     if (_estimatedDistanceKm < 0.1) {
       final dLat = _dropoffLat - _pickupLat;
       final dLng = _dropoffLng - _pickupLng;
@@ -71,43 +75,68 @@ class RideProvider extends ChangeNotifier {
     _estimatedFare = _selectedRideType.estimateFare(_estimatedDistanceKm);
   }
 
-  /// Update distance from real OSRM routing result
   void updateDistance(double distanceKm) {
     _estimatedDistanceKm = distanceKm;
     if (_estimatedDistanceKm < 0.5) _estimatedDistanceKm = 0.5;
     _estimateFare();
   }
 
-  Future<void> requestRide() async {
+  Future<void> requestRide(String passengerId) async {
     _isLoading = true;
     _status = RideStatus.searching;
     notifyListeners();
 
-    // Simulate finding driver
-    await Future.delayed(const Duration(seconds: 3));
+    try {
+      // Call backend to create ride
+      final result = await ApiService.post('/api/rides/create', {
+        'passenger_id': passengerId,
+        'pickup_address': _pickupAddress,
+        'pickup_lat': _pickupLat,
+        'pickup_lng': _pickupLng,
+        'dest_address': _dropoffAddress,
+        'dest_lat': _dropoffLat,
+        'dest_lng': _dropoffLng,
+        'ride_type': _selectedRideType.nameEn.toLowerCase(),
+        'price': _estimatedFare,
+        'distance': _estimatedDistanceKm,
+        'duration': (_estimatedDistanceKm * 3).round(),
+      });
 
-    _currentRide = Ride(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      pickupAddress: _pickupAddress,
-      dropoffAddress: _dropoffAddress,
-      pickupLat: _pickupLat,
-      pickupLng: _pickupLng,
-      dropoffLat: _dropoffLat,
-      dropoffLng: _dropoffLng,
-      rideType: _selectedRideType,
-      estimatedFare: _estimatedFare,
-      estimatedDistanceKm: _estimatedDistanceKm,
-      estimatedMinutes: (_estimatedDistanceKm * 3).round(), // rough
-      status: RideStatus.driverFound,
-      driverName: 'U Myint Soe',
-      driverPhone: '09-123456789',
-      vehiclePlate: 'YGN 4K / 5678',
-      driverRating: 4,
-    );
+      if (result['success'] == true) {
+        _currentRideId = result['ride_id'];
 
-    _status = RideStatus.driverFound;
-    _isLoading = false;
-    notifyListeners();
+        // Simulate finding driver (in production: use polling or websocket)
+        await Future.delayed(const Duration(seconds: 3));
+
+        _currentRide = Ride(
+          id: _currentRideId!,
+          pickupAddress: _pickupAddress,
+          dropoffAddress: _dropoffAddress,
+          pickupLat: _pickupLat,
+          pickupLng: _pickupLng,
+          dropoffLat: _dropoffLat,
+          dropoffLng: _dropoffLng,
+          rideType: _selectedRideType,
+          estimatedFare: _estimatedFare,
+          estimatedDistanceKm: _estimatedDistanceKm,
+          estimatedMinutes: (_estimatedDistanceKm * 3).round(),
+          status: RideStatus.driverFound,
+          driverName: 'U Myint Soe',
+          driverPhone: '09-123456789',
+          vehiclePlate: 'YGN 4K / 5678',
+          driverRating: 4,
+        );
+
+        _status = RideStatus.driverFound;
+      } else {
+        debugPrint('Failed to create ride: ${result['message']}');
+      }
+    } catch (e) {
+      debugPrint('requestRide error: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   void startRide() {
@@ -116,7 +145,16 @@ class RideProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void completeRide() {
+  Future<void> completeRide(int rating) async {
+    if (_currentRideId != null) {
+      try {
+        await ApiService.post('/api/rides/$_currentRideId/complete', {
+          'rating': rating,
+        });
+      } catch (e) {
+        debugPrint('completeRide error: $e');
+      }
+    }
     _status = RideStatus.completed;
     notifyListeners();
   }
@@ -124,6 +162,7 @@ class RideProvider extends ChangeNotifier {
   void cancelRide() {
     _status = RideStatus.idle;
     _currentRide = null;
+    _currentRideId = null;
     _dropoffAddress = '';
     _dropoffLat = 0;
     _dropoffLng = 0;
@@ -134,6 +173,7 @@ class RideProvider extends ChangeNotifier {
   void reset() {
     _status = RideStatus.idle;
     _currentRide = null;
+    _currentRideId = null;
     _dropoffAddress = '';
     _estimatedFare = 0;
     _estimatedDistanceKm = 0;

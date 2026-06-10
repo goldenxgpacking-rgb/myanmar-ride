@@ -102,10 +102,13 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
             // Online toggle switch
             GestureDetector(
-              onTap: () {
+              onTap: () async {
                 if (driver.isOnline && trip.tripStatus != DriverTripStatus.idle) return;
-                auth.toggleOnline();
-                if (!driver.isOnline) {
+                await auth.toggleOnline();
+                // Check updated state after toggle
+                final updatedDriver = auth.currentDriver;
+                if (updatedDriver != null && updatedDriver.isOnline) {
+                  trip.driverId = updatedDriver.id;
                   trip.startSearching();
                 } else {
                   trip.stopSearching();

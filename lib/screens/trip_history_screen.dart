@@ -19,7 +19,8 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     super.initState();
     // Load mock history on first visit
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<TripHistoryProvider>().loadMockHistory();
+      final userId = context.read<AuthProvider>().currentUser?.id ?? '';
+      context.read<TripHistoryProvider>().fetchTrips(userId);
     });
   }
 

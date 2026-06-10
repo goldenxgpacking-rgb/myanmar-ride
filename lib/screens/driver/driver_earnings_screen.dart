@@ -1,22 +1,85 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/driver_model.dart';
 import '../../providers/driver_auth_provider.dart';
+import '../../services/api_service.dart';
 import '../../theme/app_theme.dart';
 
-/// Driver earnings screen - shows daily/weekly/monthly income
-class DriverEarningsScreen extends StatelessWidget {
+/// Driver earnings screen - fetches real data from backend
+class DriverEarningsScreen extends StatefulWidget {
   const DriverEarningsScreen({super.key});
+
+  @override
+  State<DriverEarningsScreen> createState() => _DriverEarningsScreenState();
+}
+
+class _DriverEarningsScreenState extends State<DriverEarningsScreen> {
+  Map<String, dynamic>? _earnings;
+  List<Map<String, dynamic>> _recentRides = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fetchData());
+  }
+
+  Future<void> _fetchData() async {
+    final driver = context.read<DriverAuthProvider>().currentDriver;
+    if (driver == null) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      // Fetch earnings and recent rides in parallel
+      final earningsResult = await ApiService.get('/api/drivers/${driver.id}/earnings');
+      final ridesResult = await ApiService.get('/api/drivers/${driver.id}/rides');
+
+      if (mounted) {
+        setState(() {
+          if (earningsResult['success'] == true) {
+            _earnings = earningsResult['earnings'] as Map<String, dynamic>?;
+          }
+          if (ridesResult['success'] == true) {
+            _recentRides = (ridesResult['rides'] as List<dynamic>?)
+                ?.map((r) => r as Map<String, dynamic>)
+                .toList() ?? [];
+          }
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final driver = context.watch<DriverAuthProvider>().currentDriver;
     if (driver == null) return const SizedBox.shrink();
 
+    if (_isLoading) {
+      return const Scaffold(
+        backgroundColor: YTSTheme.background,
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final earn = _earnings ?? {};
+    final todayTotal = (earn['today_total'] as num?)?.toDouble() ?? 0;
+    final todayTrips = (earn['today_trips'] as num?)?.toInt() ?? 0;
+    final todayKm = (earn['today_km'] as num?)?.toDouble() ?? 0;
+    final totalTrips = (earn['total_trips'] as num?)?.toInt() ?? 0;
+    final totalEarned = (earn['total_earned'] as num?)?.toDouble() ?? 0;
+    final avgRating = (earn['avg_rating'] as num?)?.toDouble() ?? 5.0;
+
     return Scaffold(
       backgroundColor: YTSTheme.background,
       appBar: AppBar(
-        title: const Text('Earnings'),
+        title: const Text('Earnings', style: TextStyle(fontWeight: FontWeight.bold)),
         centerTitle: true,
         elevation: 0,
         backgroundColor: YTSTheme.primary,
@@ -27,29 +90,22 @@ class DriverEarningsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Today's earning card
-            _buildTodayCard(),
+            _buildTodayCard(todayTotal),
             const SizedBox(height: 16),
-
-            // Stats row
             Row(children: [
-              Expanded(child: _statCard('Trips Today', '8', Icons.drive_eta)),
+              Expanded(child: _statCard('Trips Today', '$todayTrips', Icons.drive_eta)),
               const SizedBox(width: 12),
-              Expanded(child: _statCard('Hours Online', '6.5', Icons.access_time)),
+              Expanded(child: _statCard('Distance', '${todayKm.toInt()} km', Icons.straighten)),
             ]),
             const SizedBox(height: 12),
             Row(children: [
-              Expanded(child: _statCard('Avg per Trip', 'Ks 3,200', Icons.trending_up)),
+              Expanded(child: _statCard('Total Earned', 'Ks ${totalEarned.toInt()}', Icons.trending_up)),
               const SizedBox(width: 12),
-              Expanded(child: _statCard('Rating', '${driver.ratingDisplay} ★', Icons.star)),
+              Expanded(child: _statCard('Rating', '$avgRating ★', Icons.star)),
             ]),
-            const SizedBox(height: 20),
-
-            // Weekly summary
-            _buildWeeklySummary(),
-            const SizedBox(height: 20),
-
-            // Recent trips
+            const SizedBox(height: 16),
+            _buildAllTimeCard(totalTrips, totalEarned, avgRating),
+            const SizedBox(height: 16),
             _buildRecentTrips(),
           ],
         ),
@@ -57,23 +113,18 @@ class DriverEarningsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildTodayCard() {
+  Widget _buildTodayCard(double total) {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [YTSTheme.primary, YTSTheme.primaryLight]),
+        gradient: const LinearGradient(colors: [YTSTheme.primary, YTSTheme.primaryLight]),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         children: [
-          Text('Today\'s Earning', style: TextStyle(fontSize: 14, color: Colors.white70)),
+          Text('Today\'s Earning', style: const TextStyle(fontSize: 14, color: Colors.white70)),
           const SizedBox(height: 8),
-          const Text('Ks 25,600', style: TextStyle(fontSize: 36, fontWeight: FontWeight.bold, color: Colors.white)),
-          const SizedBox(height: 4),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(Icons.arrow_upward, size: 16, color: Colors.greenAccent[200]),
-            Text(' +12% vs yesterday', style: TextStyle(fontSize: 13, color: Colors.greenAccent[200])),
-          ]),
+          Text('Ks ${total.toInt()}', style: const TextStyle(fontSize: 36, fontWeight: FontWeight.bold, color: Colors.white)),
         ],
       ),
     );
@@ -82,7 +133,11 @@ class DriverEarningsScreen extends StatelessWidget {
   Widget _statCard(String label, String value, IconData icon) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8)]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8)],
+      ),
       child: Column(children: [
         Icon(icon, size: 22, color: YTSTheme.primary),
         const SizedBox(height: 6),
@@ -93,57 +148,46 @@ class DriverEarningsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildWeeklySummary() {
+  Widget _buildAllTimeCard(int totalTrips, double totalEarned, double avgRating) {
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('This Week', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        Text('Ks 156,800 total · 48 trips', style: TextStyle(fontSize: 13, color: Colors.grey[600])),
-        const SizedBox(height: 16),
-
-        // Simple bar chart
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            _barDay('Mon', 0.6),
-            _barDay('Tue', 0.75),
-            _barDay('Wed', 0.45),
-            _barDay('Thu', 0.9),
-            _barDay('Fri', 1.0),
-            _barDay('Sat', 0.85),
-            _barDay('Sun', 0.55, isToday: true),
-          ],
-        ),
-      ],
-    ),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [Colors.blue[800]!, Colors.blue[600]!]),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          _allTimeItem('Total Trips', '$totalTrips'),
+          Container(width: 1, height: 40, color: Colors.white24),
+          _allTimeItem('Total Earned', 'Ks ${totalEarned.toInt()}'),
+          Container(width: 1, height: 40, color: Colors.white24),
+          _allTimeItem('Avg Rating', '$avgRating ★'),
+        ],
+      ),
     );
   }
 
-  Widget _barDay(String day, double heightRatio, {bool isToday = false}) {
+  Widget _allTimeItem(String label, String value) {
     return Column(children: [
-      Container(
-        width: 28,
-        height: 80 * heightRatio,
-        decoration: BoxDecoration(
-          color: isToday ? YTSTheme.primary : YTSTheme.primary.withValues(alpha: 0.3),
-          borderRadius: BorderRadius.circular(6),
-        ),
-      ),
-      const SizedBox(height: 4),
-      Text(day, style: TextStyle(fontSize: 11, fontWeight: isToday ? FontWeight.bold : FontWeight.normal, color: isToday ? YTSTheme.primary : Colors.grey[600])),
+      Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+      const SizedBox(height: 2),
+      Text(label, style: const TextStyle(fontSize: 10, color: Colors.white60)),
     ]);
   }
 
   Widget _buildRecentTrips() {
-    final trips = [
-      {'time': '10:30 AM', 'route': 'Bogyoke → Airport', 'fare': 'Ks 4,500'},
-      {'time': '09:15 AM', 'route': 'Inya Lake → Downtown', 'fare': 'Ks 2,800'},
-      {'time': '08:00 AM', 'route': 'Hlaing → Tarmwe', 'fare': 'Ks 3,200'},
-      {'time': 'Yesterday', 'route': 'North Dagon → Sanchaung', 'fare': 'Ks 5,100'},
-    ];
+    if (_recentRides.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Recent Trips', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          Text('No trips yet', style: TextStyle(fontSize: 14, color: Colors.grey[400])),
+        ]),
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -151,19 +195,34 @@ class DriverEarningsScreen extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Recent Trips', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         const SizedBox(height: 12),
-        ...trips.map((t) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Row(children: [
-            Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.grey[100], borderRadius: BorderRadius.circular(10)), child: Icon(Icons.directions_car, size: 20, color: Colors.grey[600])),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t['route'] as String, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-              Text(t['time'] as String, style: TextStyle(fontSize: 11, color: Colors.grey[500])),
-            ])),
-            Text(t['fare'] as String, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: YTSTheme.primary)),
-          ]),
-        )),
-      ],
-    ));
+        ..._recentRides.take(5).map((ride) {
+          final pickup = ride['pickup_address']?.toString() ?? '';
+          final dest = ride['dest_address']?.toString() ?? '';
+          final price = (ride['price'] as num?)?.toDouble() ?? 0;
+          final status = ride['status']?.toString() ?? '';
+          final color = status == 'completed' ? Colors.green : Colors.orange;
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)),
+                child: Icon(Icons.directions_car, size: 20, color: color),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('$pickup → $dest', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(status.toUpperCase(), style: TextStyle(fontSize: 11, color: Colors.grey[500])),
+                ]),
+              ),
+              Text('Ks ${price.toInt()}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: YTSTheme.primary)),
+            ]),
+          );
+        }),
+      ]),
+    );
   }
 }

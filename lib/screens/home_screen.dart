@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../models/ride.dart';
 import '../models/ride_type.dart';
 import '../providers/ride_provider.dart';
+import '../providers/auth_provider.dart';
 import '../providers/trip_history_provider.dart';
 import '../models/trip_history.dart';
 import 'trip_history_screen.dart';
@@ -485,7 +486,7 @@ class _HomeScreenState extends State<HomeScreen> {
       width: double.infinity,
       height: 52,
       child: ElevatedButton(
-        onPressed: ride.isLoading ? null : () => ride.requestRide(),
+        onPressed: ride.isLoading ? null : () => ride.requestRide(context.read<AuthProvider>().currentUser?.id ?? ''),
         style: ElevatedButton.styleFrom(
           backgroundColor: YTSTheme.primary,
           foregroundColor: Colors.white,
@@ -611,7 +612,7 @@ class _HomeScreenState extends State<HomeScreen> {
             width: double.infinity,
             child: ElevatedButton(
               onPressed: () {
-                ride.completeRide();
+                ride.completeRide(5);
                 _showRideCompleteDialog(ride);
               },
               style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: YTSTheme.primary),

@@ -1,19 +1,21 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/driver_model.dart';
+import '../services/api_service.dart';
 
-/// Driver trip provider - manages driver trip state, ride requests
+/// Driver trip provider - manages driver trip state with backend integration
 class DriverTripProvider extends ChangeNotifier {
   DriverTripStatus _tripStatus = DriverTripStatus.idle;
   DriverTripStatus get tripStatus => _tripStatus;
 
-  // Current ride info (simulated)
+  // Current ride info (from backend)
   String? _pickupAddress;
   String? _dropoffAddress;
   String _passengerName = 'Passenger';
   double _fareAmount = 0;
   double _distanceKm = 0;
   int _estimatedMinutes = 0;
+  String? _currentRideId; // backend ride ID
 
   String? get pickupAddress => _pickupAddress;
   String? get dropoffAddress => _dropoffAddress;
@@ -21,72 +23,112 @@ class DriverTripProvider extends ChangeNotifier {
   double get fareAmount => _fareAmount;
   double get distanceKm => _distanceKm;
   int get estimatedMinutes => _estimatedMinutes;
+  String? get currentRideId => _currentRideId;
 
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
-  Timer? _rideRequestTimer;
+  Timer? _pollTimer;
   bool _isSearchingForRides = false;
   bool get isSearchingForRides => _isSearchingForRides;
 
-  /// Start searching for rides (simulates incoming ride request after delay)
+  List<Map<String, dynamic>> _availableRides = [];
+  List<Map<String, dynamic>> get availableRides => _availableRides;
+
+  String? _driverId;
+  set driverId(String? id) => _driverId = id;
+
+  /// Start searching for rides - polls backend for available rides
   void startSearching() {
     if (_tripStatus != DriverTripStatus.idle) return;
 
-    _tripStatus = DriverTripStatus.idle; // stay idle but searching
+    _tripStatus = DriverTripStatus.idle;
     _isSearchingForRides = true;
     notifyListeners();
 
-    // Simulate a ride request coming in after 5-10 seconds
-    _rideRequestTimer?.cancel();
-    final delay = Duration(seconds: 5 + (DateTime.now().millisecond % 6));
-    _rideRequestTimer = Timer(delay, () {
-      if (_isSearchingForRides) {
-        _simulateNewRide();
-      }
+    // Poll backend every 3 seconds for new ride requests
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      _pollAvailableRides();
     });
+    // Also poll immediately
+    _pollAvailableRides();
   }
 
   void stopSearching() {
     _isSearchingForRides = false;
-    _rideRequestTimer?.cancel();
+    _pollTimer?.cancel();
+    _pollTimer = null;
     notifyListeners();
   }
 
-  /// Simulate a new ride request from passenger
-  void _simulateNewRide() {
-    _pickupAddress = 'Bogyoke Aung San Market, Pabedan';
-    _dropoffAddress = 'Yangon International Airport, Mingaladon';
-    _passengerName = 'Aung Myint';
-    _fareAmount = 4500 + (DateTime.now().millisecond % 3000);
-    _distanceKm = 8.5 + (DateTime.now().millisecond % 12);
-    _estimatedMinutes = 18 + (DateTime.now().millisecond % 15);
+  /// Poll backend for available rides
+  Future<void> _pollAvailableRides() async {
+    if (!_isSearchingForRides) return;
+    if (_tripStatus != DriverTripStatus.idle) return; // already on a ride
+
+    try {
+      final result = await ApiService.get('/api/rides/available');
+
+      if (result['success'] == true) {
+        final rides = result['rides'] as List<dynamic>? ?? [];
+        if (rides.isNotEmpty && _tripStatus == DriverTripStatus.idle) {
+          // Take the first available ride
+          final ride = rides[0] as Map<String, dynamic>;
+          _onNewRideFromBackend(ride);
+        }
+      }
+    } catch (e) {
+      debugPrint('Poll error: $e');
+    }
+  }
+
+  /// Process a new ride from backend
+  void _onNewRideFromBackend(Map<String, dynamic> ride) {
+    _currentRideId = ride['id']?.toString();
+    _pickupAddress = ride['pickup_address']?.toString();
+    _dropoffAddress = ride['dest_address']?.toString();
+    _passengerName = ride['passenger_id']?.toString() ?? 'Passenger';
+    _fareAmount = (ride['price'] as num?)?.toDouble() ?? 0;
+    _distanceKm = (ride['distance'] as num?)?.toDouble() ?? 0;
+    _estimatedMinutes = (ride['duration'] as num?)?.toInt() ?? 0;
 
     _tripStatus = DriverTripStatus.newRide;
     _isSearchingForRides = false;
-    debugPrint('🚕 New ride request: $_pickupAddress → $_dropoffAddress');
+    _pollTimer?.cancel();
+    debugPrint('🚕 New ride request from backend: $_pickupAddress → $_dropoffAddress');
     notifyListeners();
   }
 
   /// Accept the current ride request
-  void acceptRide() {
+  Future<void> acceptRide() async {
+    if (_currentRideId == null || _driverId == null) return;
+
     _tripStatus = DriverTripStatus.accepted;
-    debugPrint('✅ Ride accepted - heading to pickup');
     notifyListeners();
+
+    try {
+      await ApiService.post('/api/rides/$_currentRideId/accept', {
+        'driver_id': _driverId,
+      });
+      debugPrint('✅ Ride accepted via backend');
+    } catch (e) {
+      debugPrint('acceptRide API error: $e');
+    }
   }
 
   /// Decline/ignore the ride request
   void declineRide() {
     _tripStatus = DriverTripStatus.idle;
+    _currentRideId = null;
     _pickupAddress = null;
     _dropoffAddress = null;
     debugPrint('❌ Ride declined');
     notifyListeners();
 
-    // Auto-start searching again
-    if (_isSearchingForRides) {
-      startSearching();
-    }
+    // Resume searching
+    _isSearchingForRides = true;
+    startSearching();
   }
 
   /// Mark as arrived at pickup location
@@ -103,11 +145,21 @@ class DriverTripProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Complete trip
-  void completeTrip() {
+  /// Complete trip - calls backend
+  Future<void> completeTrip() async {
     _tripStatus = DriverTripStatus.completed;
-    debugPrint('✅ Trip completed! Fare: Ks ${_fareAmount.toStringAsFixed(0)}');
     notifyListeners();
+
+    if (_currentRideId != null) {
+      try {
+        await ApiService.post('/api/rides/$_currentRideId/complete', {
+          'rating': 5,
+        });
+        debugPrint('✅ Trip completed via backend! Fare: Ks ${_fareAmount.toStringAsFixed(0)}');
+      } catch (e) {
+        debugPrint('completeTrip API error: $e');
+      }
+    }
 
     // Auto reset to idle after showing completion briefly
     Future.delayed(const Duration(seconds: 3), () {
@@ -130,6 +182,7 @@ class DriverTripProvider extends ChangeNotifier {
   /// Reset to idle state
   void resetToIdle() {
     _tripStatus = DriverTripStatus.idle;
+    _currentRideId = null;
     _pickupAddress = null;
     _dropoffAddress = null;
     _passengerName = 'Passenger';
@@ -139,7 +192,6 @@ class DriverTripProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
-    // Resume searching if was searching before
     if (_isSearchingForRides) {
       startSearching();
     }
@@ -150,7 +202,7 @@ class DriverTripProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    _rideRequestTimer?.cancel();
+    _pollTimer?.cancel();
     super.dispose();
   }
 }

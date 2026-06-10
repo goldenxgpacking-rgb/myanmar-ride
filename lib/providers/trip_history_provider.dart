@@ -1,77 +1,67 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/trip_history.dart';
+import '../services/api_service.dart';
 
-/// Trip history provider - manages past rides
+/// Trip history provider - manages past rides, fetches from backend
 class TripHistoryProvider extends ChangeNotifier {
   List<TripHistory> _trips = [];
-
   List<TripHistory> get trips => _trips;
   bool get isEmpty => _trips.isEmpty;
 
-  /// Add a completed trip to history
-  void addTrip(TripHistory trip) {
-    _trips.insert(0, trip); // newest first
+  bool _isLoading = false;
+  bool get isLoading => _isLoading;
+
+  /// Fetch trip history from backend
+  Future<void> fetchTrips(String userId) async {
+    _isLoading = true;
     notifyListeners();
+
+    try {
+      final result = await ApiService.get('/api/users/$userId/rides');
+
+      if (result['success'] == true) {
+        final rides = result['rides'] as List<dynamic>? ?? [];
+        _trips = rides.map((json) => _tripHistoryFromRide(json)).toList();
+        debugPrint('Fetched ${_trips.length} trips from backend');
+      } else {
+        debugPrint('Failed to fetch trips: ${result['message']}');
+      }
+    } catch (e) {
+      debugPrint('fetchTrips error: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
-  /// Load mock history data for demo
-  void loadMockHistory() {
-    _trips = [
-      TripHistory(
-        id: 'trip_001',
-        pickupAddress: 'My Location',
-        pickupLat: 16.8661,
-        pickupLng: 96.1951,
-        dropoffAddress: 'Shwedagon Pagoda',
-        dropoffLat: 16.7997,
-        dropoffLng: 96.1604,
-        distanceKm: 8.2,
-        fareKs: 13660,
-        rideTypeName: 'Car',
-        driverName: 'U Myint Soe',
-        vehiclePlate: 'YGN 4K / 5678',
-        driverRating: 4.8,
-        status: 'completed',
-        completedAt: DateTime.now().subtract(const Duration(hours: 2)),
-        durationMinutes: 22,
-      ),
-      TripHistory(
-        id: 'trip_002',
-        pickupAddress: 'My Location',
-        pickupLat: 16.8661,
-        pickupLng: 96.1951,
-        dropoffAddress: 'Bogyoke Market',
-        dropoffLat: 16.8736,
-        dropoffLng: 96.1936,
-        distanceKm: 3.5,
-        fareKs: 7550,
-        rideTypeName: 'Car',
-        driverName: 'U Khin Maung',
-        vehiclePlate: 'YGN 7J / 1234',
-        driverRating: 4.5,
-        status: 'completed',
-        completedAt: DateTime.now().subtract(const Duration(days: 1)),
-        durationMinutes: 12,
-      ),
-      TripHistory(
-        id: 'trip_003',
-        pickupAddress: 'My Location',
-        pickupLat: 16.8661,
-        pickupLng: 96.1951,
-        dropoffAddress: 'Yangon Airport',
-        dropoffLat: 16.9036,
-        dropoffLng: 96.1335,
-        distanceKm: 12.1,
-        fareKs: 18730,
-        rideTypeName: 'Car',
-        driverName: 'U Aung Kyaw',
-        vehiclePlate: 'YGN 9A / 9012',
-        driverRating: 5.0,
-        status: 'completed',
-        completedAt: DateTime.now().subtract(const Duration(days: 3)),
-        durationMinutes: 35,
-      ),
-    ];
+  /// Convert backend ride JSON to TripHistory model
+  TripHistory _tripHistoryFromRide(Map<String, dynamic> json) {
+    return TripHistory(
+      id: json['id']?.toString() ?? '',
+      pickupAddress: json['pickup_address']?.toString() ?? '',
+      pickupLat: (json['pickup_lat'] as num?)?.toDouble() ?? 0,
+      pickupLng: (json['pickup_lng'] as num?)?.toDouble() ?? 0,
+      dropoffAddress: json['dest_address']?.toString() ?? '',
+      dropoffLat: (json['dest_lat'] as num?)?.toDouble() ?? 0,
+      dropoffLng: (json['dest_lng'] as num?)?.toDouble() ?? 0,
+      distanceKm: (json['distance'] as num?)?.toDouble() ?? 0,
+      fareKs: ((json['price'] as num?)?.toDouble() ?? 0).toDouble(),
+      rideTypeName: json['ride_type']?.toString() ?? 'Car',
+      driverName: 'Driver', // backend doesn't store driver name yet
+      vehiclePlate: '...', // backend doesn't store plate yet
+      driverRating: (json['rating'] as num?)?.toDouble() ?? 0,
+      status: json['status']?.toString() ?? 'completed',
+      completedAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      durationMinutes: (json['duration'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Add a completed trip to local history (called after ride complete)
+  void addTrip(TripHistory trip) {
+    _trips.insert(0, trip); // newest first
     notifyListeners();
   }
 
