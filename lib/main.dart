@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:provider/provider.dart';
 import 'theme/app_theme.dart';
 import 'screens/home_screen.dart';
@@ -11,9 +13,27 @@ import 'providers/auth_provider.dart';
 import 'providers/trip_history_provider.dart';
 import 'providers/driver_auth_provider.dart';
 import 'providers/driver_trip_provider.dart';
+import 'services/notification_service.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  
+  // Initialize Firebase
+  try {
+    await Firebase.initializeApp();
+    if (kDebugMode) {
+      print('Firebase initialized successfully');
+    }
+  } catch (e) {
+    if (kDebugMode) {
+      print('Firebase initialization error: $e');
+      print('Please configure Firebase for this project');
+    }
+  }
+  
+  // Initialize notification service
+  await NotificationService().initialize();
+  
   runApp(const YTSTaxiApp());
 }
 
