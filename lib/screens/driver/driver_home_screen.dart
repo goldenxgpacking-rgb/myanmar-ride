@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 import '../../models/driver_model.dart';
 import '../../providers/driver_auth_provider.dart';
@@ -14,6 +16,56 @@ class DriverHomeScreen extends StatefulWidget {
 }
 
 class _DriverHomeScreenState extends State<DriverHomeScreen> {
+  GoogleMapController? _mapController;
+  Position? _currentPosition;
+  bool _locationPermissionGranted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkLocationPermission();
+  }
+
+  Future<void> _checkLocationPermission() async {
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever) {
+      // Handle the case where user permanently denied permissions
+      return;
+    }
+    if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
+      setState(() {
+        _locationPermissionGranted = true;
+      });
+      _getCurrentLocation();
+    }
+  }
+
+  Future<void> _getCurrentLocation() async {
+    try {
+      Position position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+      );
+      setState(() {
+        _currentPosition = position;
+      });
+      if (_mapController != null) {
+        _mapController!.animateCamera(
+          CameraUpdate.newCameraPosition(
+            CameraPosition(
+              target: LatLng(position.latitude, position.longitude),
+              zoom: 15,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      print('Error getting location: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<DriverAuthProvider>();
@@ -26,21 +78,49 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       backgroundColor: YTSTheme.background,
       body: Stack(
         children: [
-          // Map placeholder (top 60%)
-          Container(
-            color: Colors.grey[200],
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.map, size: 64, color: Colors.grey[400]),
-                  const SizedBox(height: 12),
-                  Text('Map View', style: TextStyle(fontSize: 16, color: Colors.grey[500])),
-                  Text('Google Maps integration pending', style: TextStyle(fontSize: 12, color: Colors.grey[400])),
-                ],
-              ),
-            ),
-          ),
+          // Google Maps (top 60%)
+          _locationPermissionGranted
+              ? GoogleMap(
+                  onMapCreated: (controller) {
+                    setState(() {
+                      _mapController = controller;
+                    });
+                    if (_currentPosition != null) {
+                      controller.animateCamera(
+                        CameraUpdate.newCameraPosition(
+                          CameraPosition(
+                            target: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
+                            zoom: 15,
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  initialCameraPosition: CameraPosition(
+                    target: _currentPosition != null
+                        ? LatLng(_currentPosition!.latitude, _currentPosition!.longitude)
+                        : const LatLng(16.8661, 96.1989), // Yangon default
+                    zoom: 15,
+                  ),
+                  myLocationEnabled: true,
+                  myLocationButtonEnabled: false,
+                  zoomControlsEnabled: false,
+                  compassEnabled: false,
+                )
+              : Container(
+                  color: Colors.grey[200],
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.location_off, size: 64, color: Colors.grey[400]),
+                        const SizedBox(height: 12),
+                        Text('Location permission required', style: TextStyle(fontSize: 16, color: Colors.grey[500])),
+                        Text('Please enable location access', style: TextStyle(fontSize: 12, color: Colors.grey[400])),
+                      ],
+                    ),
+                  ),
+                ),
 
           // Top bar - online status + info
           Positioned(
